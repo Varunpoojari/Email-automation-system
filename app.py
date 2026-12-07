@@ -126,4 +126,5 @@ def send_emails():
     return jsonify({'results': results})
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    # The Werkzeug debugger allows code execution: opt in explicitly via FLASK_DEBUG=1
+    app.run(debug=os.getenv('FLASK_DEBUG', '0') == '1')
