@@ -1,0 +1,74 @@
+import io
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+import app as app_module  # noqa: E402
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setitem(app_module.app.config, "UPLOAD_FOLDER", str(tmp_path))
+    monkeypatch.setattr(app_module, "TEMPLATE_FOLDER", str(tmp_path))
+    app_module.app.config["TESTING"] = True
+    return app_module.app.test_client()
+
+
+def test_allowed_file():
+    assert app_module.allowed_file("report.PDF")
+    assert not app_module.allowed_file("run.exe")
+    assert not app_module.allowed_file("noextension")
+
+
+def test_upload_rejects_disallowed_type(client):
+    r = client.post("/upload", data={"file": (io.BytesIO(b"x"), "evil.exe")})
+    assert r.status_code == 400
+
+
+def test_upload_sanitizes_filename(client, tmp_path):
+    r = client.post("/upload", data={"file": (io.BytesIO(b"x"), "../../evil.txt")})
+    assert r.status_code == 200
+    assert r.get_json()["filename"] == "evil.txt"
+    assert (tmp_path / "evil.txt").exists()
+
+
+def test_attachment_path_traversal_is_blocked(client, tmp_path, monkeypatch):
+    secret = tmp_path.parent / "secret.txt"
+    secret.write_text("top secret")
+    sent = {}
+
+    class FakeSMTP:
+        def __init__(self, *a, **k):
+            pass
+
+        def starttls(self):
+            pass
+
+        def login(self, *a):
+            pass
+
+        def send_message(self, msg):
+            sent["msg"] = msg
+
+        def quit(self):
+            pass
+
+    monkeypatch.setattr(app_module.smtplib, "SMTP", FakeSMTP)
+    ok = app_module.EmailSender().send_email(
+        "a@example.com", "s", "b", attachments=["../secret.txt"]
+    )
+    # secure_filename turns this into "secret.txt" inside the upload dir, which does not exist
+    assert ok is False
+    assert "msg" not in sent
+
+
+def test_save_template_roundtrip(client, tmp_path):
+    r = client.post(
+        "/save_template",
+        json={"name": "My Tpl", "subject": "Hi", "body": "<p>x</p>"},
+    )
+    assert r.status_code == 200
+    assert (tmp_path / "My_Tpl.json").exists()
