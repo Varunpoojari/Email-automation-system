@@ -39,6 +39,8 @@ class EmailSender:
 
             if attachments:
                 for attachment in attachments:
+                    # Attachment names come from the client: never allow paths outside UPLOAD_FOLDER
+                    attachment = secure_filename(attachment)
                     with open(os.path.join(app.config['UPLOAD_FOLDER'], attachment), 'rb') as f:
                         part = MIMEApplication(f.read(), Name=attachment)
                         part['Content-Disposition'] = f'attachment; filename="{attachment}"'
