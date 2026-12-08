@@ -46,11 +46,10 @@ class EmailSender:
                         part['Content-Disposition'] = f'attachment; filename="{attachment}"'
                         msg.attach(part)
 
-            server = smtplib.SMTP(self.smtp_server, self.smtp_port)
-            server.starttls()
-            server.login(self.sender_email, self.password)
-            server.send_message(msg)
-            server.quit()
+            with smtplib.SMTP(self.smtp_server, self.smtp_port) as server:
+                server.starttls()
+                server.login(self.sender_email, self.password)
+                server.send_message(msg)
             return True
         except Exception as e:
             print(f"Error sending email: {str(e)}")
@@ -64,13 +63,17 @@ def home():
     templates = []
     for filename in os.listdir(TEMPLATE_FOLDER):
         if filename.endswith('.json'):
-            with open(os.path.join(TEMPLATE_FOLDER, filename), 'r') as f:
-                template = json.load(f)
+            try:
+                with open(os.path.join(TEMPLATE_FOLDER, filename), 'r') as f:
+                    template = json.load(f)
                 templates.append({
                     'name': template['name'],
                     'subject': template['subject'],
                     'body': template['body']
                 })
+            except (OSError, ValueError, KeyError, TypeError):
+                # Skip unreadable or malformed template files instead of failing the whole page
+                print(f"Skipping invalid template file: {filename}")
     return render_template('index.html', templates=templates)
 
 @app.route('/upload', methods=['POST'])
@@ -91,9 +94,14 @@ def upload_file():
 
 @app.route('/save_template', methods=['POST'])
 def save_template():
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not all(isinstance(data.get(k), str) for k in ('name', 'subject', 'body')):
+        return jsonify({'error': 'name, subject and body are required strings'}), 400
+
     template_name = secure_filename(data['name'])
-    
+    if not template_name:
+        return jsonify({'error': 'Invalid template name'}), 400
+
     template_data = {
         'name': data['name'],
         'subject': data['subject'],
@@ -107,8 +115,12 @@ def save_template():
 
 @app.route('/send_emails', methods=['POST'])
 def send_emails():
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Expected a JSON object'}), 400
     recipients = data.get('recipients', [])
+    if not isinstance(recipients, list):
+        return jsonify({'error': 'recipients must be a list'}), 400
     subject = data.get('subject', '')
     body = data.get('body', '')
     attachments = data.get('attachments', [])

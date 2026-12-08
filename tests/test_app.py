@@ -72,3 +72,21 @@ def test_save_template_roundtrip(client, tmp_path):
     )
     assert r.status_code == 200
     assert (tmp_path / "My_Tpl.json").exists()
+
+
+def test_save_template_rejects_bad_input(client):
+    assert client.post("/save_template", json={"name": "x"}).status_code == 400
+    assert client.post("/save_template", json={"name": "///", "subject": "s", "body": "b"}).status_code == 400
+    assert client.post("/save_template", data="not json", content_type="application/json").status_code == 400
+
+
+def test_home_skips_malformed_templates(client, tmp_path):
+    (tmp_path / "broken.json").write_text("{not json")
+    (tmp_path / "partial.json").write_text('{"name": "only-name"}')
+    r = client.post("/save_template", json={"name": "ok", "subject": "s", "body": "b"})
+    assert r.status_code == 200
+    assert client.get("/").status_code == 200
+
+
+def test_send_emails_rejects_non_list_recipients(client):
+    assert client.post("/send_emails", json={"recipients": "a@b.com"}).status_code == 400
