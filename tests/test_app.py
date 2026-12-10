@@ -1,5 +1,6 @@
 import io
 import os
+import ssl
 import sys
 
 import pytest
@@ -44,7 +45,7 @@ def test_attachment_path_traversal_is_blocked(client, tmp_path, monkeypatch):
         def __init__(self, *a, **k):
             pass
 
-        def starttls(self):
+        def starttls(self, context=None):
             pass
 
         def login(self, *a):
@@ -90,3 +91,33 @@ def test_home_skips_malformed_templates(client, tmp_path):
 
 def test_send_emails_rejects_non_list_recipients(client):
     assert client.post("/send_emails", json={"recipients": "a@b.com"}).status_code == 400
+
+
+def test_smtp_connection_verifies_certificates_and_has_a_timeout(monkeypatch):
+    seen = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            seen["timeout"] = timeout
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def starttls(self, context=None):
+            seen["context"] = context
+
+        def login(self, *a):
+            pass
+
+        def send_message(self, msg):
+            pass
+
+    monkeypatch.setattr(app_module.smtplib, "SMTP", FakeSMTP)
+
+    assert app_module.EmailSender().send_email("a@example.com", "s", "b")
+    assert seen["timeout"] > 0
+    assert seen["context"].verify_mode == ssl.CERT_REQUIRED
+    assert seen["context"].check_hostname

@@ -1,5 +1,6 @@
 from flask import Flask, render_template, request, jsonify
 import smtplib
+import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.mime.application import MIMEApplication
@@ -46,8 +47,10 @@ class EmailSender:
                         part['Content-Disposition'] = f'attachment; filename="{attachment}"'
                         msg.attach(part)
 
-            with smtplib.SMTP(self.smtp_server, self.smtp_port) as server:
-                server.starttls()
+            with smtplib.SMTP(self.smtp_server, self.smtp_port, timeout=30) as server:
+                # Without an explicit context, starttls() accepts any certificate,
+                # which would let a machine in the middle read the login password.
+                server.starttls(context=ssl.create_default_context())
                 server.login(self.sender_email, self.password)
                 server.send_message(msg)
             return True
