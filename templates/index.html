@@ -212,13 +212,12 @@
             resultsDiv.innerHTML = '<h2>Results:</h2>';
             
             results.forEach(result => {
-                const status = result.success ? 'success' : 'error';
+                const line = document.createElement('p');
+                line.className = result.success ? 'success' : 'error';
                 const message = result.success ? 'Email sent successfully' : 'Failed to send email';
-                resultsDiv.innerHTML += `
-                    <p class="${status}">
-                        ${result.email}: ${message}
-                    </p>
-                `;
+                // textContent: a recipient line is free text and must not be parsed as HTML
+                line.textContent = `${result.email}: ${message}`;
+                resultsDiv.appendChild(line);
             });
         }
     </script>

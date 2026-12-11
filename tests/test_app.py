@@ -121,3 +121,20 @@ def test_smtp_connection_verifies_certificates_and_has_a_timeout(monkeypatch):
     assert seen["timeout"] > 0
     assert seen["context"].verify_mode == ssl.CERT_REQUIRED
     assert seen["context"].check_hostname
+
+
+@pytest.mark.parametrize("host", ["localhost:5000", "127.0.0.1:5000"])
+def test_local_host_names_are_served(client, host):
+    assert client.get("/", headers={"Host": host}).status_code == 200
+
+
+def test_rebound_domain_cannot_send_mail(client, monkeypatch):
+    sent = []
+    monkeypatch.setattr(app_module.EmailSender, "send_email", lambda *a: sent.append(a))
+    r = client.post(
+        "/send_emails",
+        json={"recipients": ["a@example.com"]},
+        headers={"Host": "attacker.example:5000"},
+    )
+    assert r.status_code == 400
+    assert sent == []

@@ -22,6 +22,14 @@ os.makedirs(TEMPLATE_FOLDER, exist_ok=True)
 
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max file size
+# There is no login, so refuse requests addressed to any other host name. This
+# stops DNS rebinding, where a web page points its own domain at 127.0.0.1 and
+# then sends mail through this app. Set TRUSTED_HOSTS to serve under another name.
+app.config['TRUSTED_HOSTS'] = [
+    host.strip()
+    for host in os.getenv('TRUSTED_HOSTS', 'localhost,127.0.0.1').split(',')
+    if host.strip()
+]
 
 class EmailSender:
     def __init__(self):

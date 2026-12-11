@@ -100,6 +100,8 @@ python app.py
 
 2. Access the web interface at `http://localhost:5000`
 
+The app has no login, so it only answers requests addressed to `localhost` or `127.0.0.1`. To reach it under another name, list the allowed host names in `TRUSTED_HOSTS` (comma separated), and put it behind authentication first.
+
 ## 💡 Usage Guide
 
 ### Sending Emails
