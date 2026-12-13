@@ -138,3 +138,27 @@ def test_rebound_domain_cannot_send_mail(client, monkeypatch):
     )
     assert r.status_code == 400
     assert sent == []
+
+
+@pytest.mark.parametrize("headers", [
+    {"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"},
+    # Another local port is a different origin even though the host is trusted
+    {"Sec-Fetch-Site": "same-site", "Origin": "http://localhost:3000"},
+    {"Origin": "https://evil.example"},
+    {"Origin": "null"},
+])
+def test_cross_site_upload_is_refused(client, tmp_path, headers):
+    r = client.post("/upload", data={"file": (io.BytesIO(b"x"), "invoice.txt")}, headers=headers)
+
+    assert r.status_code == 403
+    assert not (tmp_path / "invoice.txt").exists()
+
+
+@pytest.mark.parametrize("headers", [
+    {"Sec-Fetch-Site": "same-origin", "Origin": "http://localhost"},
+    {"Origin": "http://localhost"},
+])
+def test_same_origin_upload_is_allowed(client, headers):
+    r = client.post("/upload", data={"file": (io.BytesIO(b"x"), "invoice.txt")}, headers=headers)
+
+    assert r.status_code == 200

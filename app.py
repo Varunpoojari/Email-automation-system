@@ -1,4 +1,5 @@
 from flask import Flask, render_template, request, jsonify
+from urllib.parse import urlsplit
 import smtplib
 import ssl
 from email.mime.text import MIMEText
@@ -30,6 +31,28 @@ app.config['TRUSTED_HOSTS'] = [
     for host in os.getenv('TRUSTED_HOSTS', 'localhost,127.0.0.1').split(',')
     if host.strip()
 ]
+
+@app.before_request
+def block_cross_site_writes():
+    """Refuse state-changing requests that another web page made the browser send.
+
+    A form on any site can post a file to http://127.0.0.1/upload without a
+    CORS preflight, which would let it replace an attachment before it is sent.
+    Browsers label such requests; clients like curl send neither header.
+    """
+    if request.method in ('GET', 'HEAD', 'OPTIONS'):
+        return None
+
+    fetch_site = request.headers.get('Sec-Fetch-Site')
+    if fetch_site is not None:
+        allowed = fetch_site in ('same-origin', 'none')
+    else:
+        origin = request.headers.get('Origin')
+        allowed = origin is None or urlsplit(origin).netloc == request.host
+
+    if not allowed:
+        return jsonify({'error': 'Cross-site request refused'}), 403
+    return None
 
 class EmailSender:
     def __init__(self):
