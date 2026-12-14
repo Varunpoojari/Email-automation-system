@@ -92,6 +92,13 @@ class EmailSender:
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
+def is_string_list(value):
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+def is_uploaded(name):
+    name = secure_filename(name)
+    return bool(name) and os.path.isfile(os.path.join(app.config['UPLOAD_FOLDER'], name))
+
 @app.route('/')
 def home():
     templates = []
@@ -153,12 +160,22 @@ def send_emails():
     if not isinstance(data, dict):
         return jsonify({'error': 'Expected a JSON object'}), 400
     recipients = data.get('recipients', [])
-    if not isinstance(recipients, list):
-        return jsonify({'error': 'recipients must be a list'}), 400
     subject = data.get('subject', '')
     body = data.get('body', '')
     attachments = data.get('attachments', [])
-    
+
+    # Check the whole request before logging in to the mail server: otherwise
+    # one bad field fails separately for every recipient, with no reason given.
+    if not is_string_list(recipients):
+        return jsonify({'error': 'recipients must be a list of addresses'}), 400
+    if not isinstance(subject, str) or not isinstance(body, str):
+        return jsonify({'error': 'subject and body must be strings'}), 400
+    if not is_string_list(attachments):
+        return jsonify({'error': 'attachments must be a list of file names'}), 400
+    missing = [name for name in attachments if not is_uploaded(name)]
+    if missing:
+        return jsonify({'error': f"Attachment not found: {', '.join(missing)}. Upload it again."}), 400
+
     sender = EmailSender()
     results = []
     

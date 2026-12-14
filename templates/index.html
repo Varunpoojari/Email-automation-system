@@ -204,6 +204,10 @@
             });
             
             const data = await response.json();
+            if (!response.ok) {
+                alert(data.error || 'Sending failed');
+                return;
+            }
             displayResults(data.results);
         }
 

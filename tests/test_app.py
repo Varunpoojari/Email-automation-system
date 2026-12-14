@@ -162,3 +162,23 @@ def test_same_origin_upload_is_allowed(client, headers):
     r = client.post("/upload", data={"file": (io.BytesIO(b"x"), "invoice.txt")}, headers=headers)
 
     assert r.status_code == 200
+
+
+@pytest.mark.parametrize("payload, message", [
+    ({"recipients": "a@example.com"}, "recipients"),
+    ({"recipients": [1]}, "recipients"),
+    ({"recipients": ["a@example.com"], "subject": 5}, "subject"),
+    ({"recipients": ["a@example.com"], "attachments": "report.pdf"}, "attachments"),
+    ({"recipients": ["a@example.com"], "attachments": ["gone.pdf"]}, "gone.pdf"),
+    ({"recipients": ["a@example.com"], "attachments": [".."]}, "not found"),
+])
+def test_send_emails_refuses_bad_requests_before_connecting(client, monkeypatch, payload, message):
+    def no_smtp(*args, **kwargs):
+        raise AssertionError("must not connect")
+
+    monkeypatch.setattr(app_module.smtplib, "SMTP", no_smtp)
+
+    response = client.post("/send_emails", json=payload)
+
+    assert response.status_code == 400
+    assert message in response.get_json()["error"]
