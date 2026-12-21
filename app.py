@@ -5,6 +5,7 @@ import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.mime.application import MIMEApplication
+from email.utils import getaddresses
 import os
 from dotenv import load_dotenv
 import json
@@ -95,6 +96,21 @@ def allowed_file(filename):
 def is_string_list(value):
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
+def is_single_address(value):
+    """True if value names exactly one mailbox, such as 'Ann <ann@example.com>'.
+
+    send_message() takes its recipients from the To header, so a line like
+    'a@example.com, b@example.com' would mail everyone in it while the results
+    report a single recipient. Line breaks would start new headers.
+    """
+    if '\r' in value or '\n' in value:
+        return False
+    addresses = getaddresses([value])
+    if len(addresses) != 1:
+        return False
+    local, _, domain = addresses[0][1].rpartition('@')
+    return bool(local) and bool(domain)
+
 def is_uploaded(name):
     name = secure_filename(name)
     return bool(name) and os.path.isfile(os.path.join(app.config['UPLOAD_FOLDER'], name))
@@ -170,6 +186,11 @@ def send_emails():
         return jsonify({'error': 'recipients must be a list of addresses'}), 400
     if not isinstance(subject, str) or not isinstance(body, str):
         return jsonify({'error': 'subject and body must be strings'}), 400
+    invalid = [r for r in recipients if not is_single_address(r)]
+    if invalid:
+        return jsonify({'error': f"Not a single email address: {', '.join(map(repr, invalid))}. Put one address on each line."}), 400
+    if '\r' in subject or '\n' in subject:
+        return jsonify({'error': 'subject must be a single line'}), 400
     if not is_string_list(attachments):
         return jsonify({'error': 'attachments must be a list of file names'}), 400
     missing = [name for name in attachments if not is_uploaded(name)]

@@ -171,6 +171,11 @@ def test_same_origin_upload_is_allowed(client, headers):
     ({"recipients": ["a@example.com"], "attachments": "report.pdf"}, "attachments"),
     ({"recipients": ["a@example.com"], "attachments": ["gone.pdf"]}, "gone.pdf"),
     ({"recipients": ["a@example.com"], "attachments": [".."]}, "not found"),
+    ({"recipients": ["a@example.com, b@example.com"]}, "single email address"),
+    ({"recipients": ["a@example.com\r\nBcc: b@example.com"]}, "single email address"),
+    ({"recipients": ["not-an-address"]}, "single email address"),
+    ({"recipients": [""]}, "single email address"),
+    ({"recipients": ["a@example.com"], "subject": "Hi\r\nBcc: b@example.com"}, "single line"),
 ])
 def test_send_emails_refuses_bad_requests_before_connecting(client, monkeypatch, payload, message):
     def no_smtp(*args, **kwargs):
@@ -182,3 +187,8 @@ def test_send_emails_refuses_bad_requests_before_connecting(client, monkeypatch,
 
     assert response.status_code == 400
     assert message in response.get_json()["error"]
+
+
+@pytest.mark.parametrize("address", ["a@example.com", "Ann Lee <ann@example.com>", '"Lee, Ann" <ann@example.com>'])
+def test_single_addresses_are_accepted(address):
+    assert app_module.is_single_address(address)
