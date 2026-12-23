@@ -62,33 +62,59 @@ class EmailSender:
         self.sender_email = os.getenv("EMAIL")
         self.password = os.getenv("PASSWORD")
 
-    def send_email(self, recipient, subject, body, attachments=None):
-        try:
-            msg = MIMEMultipart()
-            msg['From'] = self.sender_email
-            msg['To'] = recipient
-            msg['Subject'] = subject
-            msg.attach(MIMEText(body, 'html'))
+    def is_configured(self):
+        return bool(self.sender_email) and bool(self.password)
 
-            if attachments:
-                for attachment in attachments:
-                    # Attachment names come from the client: never allow paths outside UPLOAD_FOLDER
-                    attachment = secure_filename(attachment)
-                    with open(os.path.join(app.config['UPLOAD_FOLDER'], attachment), 'rb') as f:
-                        part = MIMEApplication(f.read(), Name=attachment)
-                        part['Content-Disposition'] = f'attachment; filename="{attachment}"'
-                        msg.attach(part)
+    def _build_message(self, recipient, subject, body, files):
+        msg = MIMEMultipart()
+        msg['From'] = self.sender_email
+        msg['To'] = recipient
+        msg['Subject'] = subject
+        msg.attach(MIMEText(body, 'html'))
+        for name, data in files:
+            part = MIMEApplication(data, Name=name)
+            part['Content-Disposition'] = f'attachment; filename="{name}"'
+            msg.attach(part)
+        return msg
+
+    def send_many(self, recipients, subject, body, attachments=None):
+        """Send the message to each recipient separately over one SMTP session.
+
+        Logging in once per recipient made a mailing to a list cost one TLS
+        handshake and one login each, and providers such as Gmail lock or
+        throttle an account that logs in dozens of times in a row. Returns one
+        True/False per recipient; a recipient the server refuses does not stop
+        the others.
+        """
+        results = [False] * len(recipients)
+        try:
+            files = []
+            for attachment in attachments or []:
+                # Attachment names come from the client: never allow paths outside UPLOAD_FOLDER
+                attachment = secure_filename(attachment)
+                with open(os.path.join(app.config['UPLOAD_FOLDER'], attachment), 'rb') as f:
+                    files.append((attachment, f.read()))
 
             with smtplib.SMTP(self.smtp_server, self.smtp_port, timeout=30) as server:
                 # Without an explicit context, starttls() accepts any certificate,
                 # which would let a machine in the middle read the login password.
                 server.starttls(context=ssl.create_default_context())
                 server.login(self.sender_email, self.password)
-                server.send_message(msg)
-            return True
+                for index, recipient in enumerate(recipients):
+                    try:
+                        server.send_message(self._build_message(recipient, subject, body, files))
+                    except smtplib.SMTPServerDisconnected:
+                        raise  # the rest cannot be sent on this session
+                    except smtplib.SMTPException as e:
+                        print(f"Error sending email to {recipient!a}: {e}")
+                        continue
+                    results[index] = True
         except Exception as e:
             print(f"Error sending email: {str(e)}")
-            return False
+        return results
+
+    def send_email(self, recipient, subject, body, attachments=None):
+        return self.send_many([recipient], subject, body, attachments)[0]
 
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
@@ -198,15 +224,14 @@ def send_emails():
         return jsonify({'error': f"Attachment not found: {', '.join(missing)}. Upload it again."}), 400
 
     sender = EmailSender()
-    results = []
-    
-    for recipient in recipients:
-        success = sender.send_email(recipient, subject, body, attachments)
-        results.append({
-            'email': recipient,
-            'success': success
-        })
-    
+    if not sender.is_configured():
+        return jsonify({'error': 'No mail account configured: set EMAIL and PASSWORD in .env'}), 503
+
+    sent = sender.send_many(recipients, subject, body, attachments)
+    results = [
+        {'email': recipient, 'success': success}
+        for recipient, success in zip(recipients, sent)
+    ]
     return jsonify({'results': results})
 
 if __name__ == '__main__':

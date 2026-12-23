@@ -192,3 +192,81 @@ def test_send_emails_refuses_bad_requests_before_connecting(client, monkeypatch,
 @pytest.mark.parametrize("address", ["a@example.com", "Ann Lee <ann@example.com>", '"Lee, Ann" <ann@example.com>'])
 def test_single_addresses_are_accepted(address):
     assert app_module.is_single_address(address)
+
+
+class RecordingSMTP:
+    """An SMTP server stand-in that records logins and refuses one address."""
+
+    logins = 0
+    sent = []
+    refuse = "refused@example.com"
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def starttls(self, context=None):
+        pass
+
+    def login(self, *args):
+        RecordingSMTP.logins += 1
+
+    def send_message(self, msg):
+        if msg["To"] == self.refuse:
+            raise app_module.smtplib.SMTPRecipientsRefused({self.refuse: (550, b"no such user")})
+        RecordingSMTP.sent.append(msg)
+
+
+@pytest.fixture
+def mail_account(monkeypatch):
+    monkeypatch.setenv("EMAIL", "sender@example.com")
+    monkeypatch.setenv("PASSWORD", "app-password")
+    RecordingSMTP.logins, RecordingSMTP.sent = 0, []
+    monkeypatch.setattr(app_module.smtplib, "SMTP", RecordingSMTP)
+
+
+def test_a_mailing_logs_in_once_and_sends_each_recipient_their_own_message(
+    client, tmp_path, mail_account
+):
+    (tmp_path / "report.pdf").write_bytes(b"%PDF")
+    recipients = ["a@example.com", "b@example.com", "c@example.com"]
+
+    response = client.post("/send_emails", json={
+        "recipients": recipients, "subject": "Hi", "body": "<p>x</p>",
+        "attachments": ["report.pdf"],
+    })
+
+    assert response.status_code == 200
+    assert all(r["success"] for r in response.get_json()["results"])
+    assert RecordingSMTP.logins == 1
+    assert [m["To"] for m in RecordingSMTP.sent] == recipients
+    assert all(len(m.get_payload()) == 2 for m in RecordingSMTP.sent)
+
+
+def test_a_refused_recipient_does_not_stop_the_others(client, mail_account):
+    recipients = ["a@example.com", RecordingSMTP.refuse, "c@example.com"]
+
+    response = client.post("/send_emails", json={"recipients": recipients})
+
+    assert [r["success"] for r in response.get_json()["results"]] == [True, False, True]
+    assert [m["To"] for m in RecordingSMTP.sent] == ["a@example.com", "c@example.com"]
+
+
+def test_sending_without_a_mail_account_says_so(client, monkeypatch):
+    monkeypatch.delenv("EMAIL", raising=False)
+    monkeypatch.delenv("PASSWORD", raising=False)
+
+    def no_smtp(*args, **kwargs):
+        raise AssertionError("must not connect")
+
+    monkeypatch.setattr(app_module.smtplib, "SMTP", no_smtp)
+
+    response = client.post("/send_emails", json={"recipients": ["a@example.com"]})
+
+    assert response.status_code == 503
+    assert "EMAIL and PASSWORD" in response.get_json()["error"]
