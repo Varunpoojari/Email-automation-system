@@ -270,3 +270,28 @@ def test_sending_without_a_mail_account_says_so(client, monkeypatch):
 
     assert response.status_code == 503
     assert "EMAIL and PASSWORD" in response.get_json()["error"]
+
+
+def serialized_to_header(msg):
+    import email
+    from email import policy
+
+    raw = msg.as_bytes()
+    return email.message_from_bytes(raw, policy=policy.default)["To"]
+
+
+@pytest.mark.parametrize("recipient, address", [
+    ("José Núñez <jose@example.com>", "jose@example.com"),
+    ("Zoë <zoe@example.com>", "zoe@example.com"),
+    ('"Doe, John" <john@example.com>', "john@example.com"),
+    ("plain@example.com", "plain@example.com"),
+])
+def test_a_display_name_with_accents_keeps_the_address_readable(
+    client, mail_account, recipient, address
+):
+    response = client.post("/send_emails", json={"recipients": [recipient]})
+
+    assert response.get_json()["results"][0]["success"]
+    to = serialized_to_header(RecordingSMTP.sent[0])
+    assert [a.addr_spec for a in to.addresses] == [address]
+    assert app_module.getaddresses([str(to)])[0][0] == app_module.getaddresses([recipient])[0][0]

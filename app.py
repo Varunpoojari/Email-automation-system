@@ -5,7 +5,7 @@ import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.mime.application import MIMEApplication
-from email.utils import getaddresses
+from email.utils import formataddr, getaddresses
 import os
 from dotenv import load_dotenv
 import json
@@ -65,10 +65,23 @@ class EmailSender:
     def is_configured(self):
         return bool(self.sender_email) and bool(self.password)
 
+    @staticmethod
+    def _format_recipient(recipient):
+        """Write 'José <jose@example.com>' as a header that encodes only the name.
+
+        Assigned as it is, a name with non-ASCII letters makes the email package
+        encode the whole value, address included, as one RFC 2047 word. Mail
+        programs cannot read an address inside an encoded word, so the message
+        arrives with a To line that names no one. formataddr() encodes the name
+        and leaves the address readable.
+        """
+        name, address = getaddresses([recipient])[0]
+        return formataddr((name, address))
+
     def _build_message(self, recipient, subject, body, files):
         msg = MIMEMultipart()
         msg['From'] = self.sender_email
-        msg['To'] = recipient
+        msg['To'] = self._format_recipient(recipient)
         msg['Subject'] = subject
         msg.attach(MIMEText(body, 'html'))
         for name, data in files:
