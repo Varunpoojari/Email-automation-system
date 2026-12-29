@@ -36,6 +36,23 @@ def test_upload_sanitizes_filename(client, tmp_path):
     assert (tmp_path / "evil.txt").exists()
 
 
+def test_uploads_named_in_other_scripts_keep_their_extension_and_do_not_collide(client, tmp_path):
+    names = []
+    for original, data in [("简历.pdf", b"cv"), ("发票.pdf", b"invoice"), ("отчёт.docx", b"report")]:
+        r = client.post("/upload", data={"file": (io.BytesIO(data), original)})
+        assert r.status_code == 200
+        names.append(r.get_json()["filename"])
+
+    assert len(set(names)) == 3
+    assert [n.rsplit(".", 1)[1] for n in names] == ["pdf", "pdf", "docx"]
+    assert [(tmp_path / n).read_bytes() for n in names] == [b"cv", b"invoice", b"report"]
+
+
+def test_ascii_upload_names_are_kept(client):
+    r = client.post("/upload", data={"file": (io.BytesIO(b"x"), "Quarterly report.xlsx")})
+    assert r.get_json()["filename"] == "Quarterly_report.xlsx"
+
+
 def test_attachment_path_traversal_is_blocked(client, tmp_path, monkeypatch):
     secret = tmp_path.parent / "secret.txt"
     secret.write_text("top secret")

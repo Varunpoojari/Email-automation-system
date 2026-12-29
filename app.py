@@ -6,6 +6,7 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.mime.application import MIMEApplication
 from email.utils import formataddr, getaddresses
+import hashlib
 import os
 from dotenv import load_dotenv
 import json
@@ -132,6 +133,21 @@ class EmailSender:
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
+def stored_upload_name(original):
+    """Return the name to save an allowed upload under.
+
+    secure_filename() keeps only ASCII letters, so '简历.pdf' becomes 'pdf':
+    the file loses its extension, and every upload named in another script
+    lands on that same name, silently replacing the attachment uploaded
+    before it. Give such files a name derived from the original instead.
+    """
+    name = secure_filename(original)
+    if allowed_file(name):
+        return name
+    extension = original.rsplit('.', 1)[1].lower()
+    digest = hashlib.sha256(original.encode('utf-8')).hexdigest()[:12]
+    return f'attachment-{digest}.{extension}'
+
 def is_string_list(value):
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
@@ -182,7 +198,7 @@ def upload_file():
         return jsonify({'error': 'No selected file'}), 400
     
     if file and allowed_file(file.filename):
-        filename = secure_filename(file.filename)
+        filename = stored_upload_name(file.filename)
         file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
         return jsonify({'filename': filename})
     
