@@ -312,3 +312,10 @@ def test_a_display_name_with_accents_keeps_the_address_readable(
     to = serialized_to_header(RecordingSMTP.sent[0])
     assert [a.addr_spec for a in to.addresses] == [address]
     assert app_module.getaddresses([str(to)])[0][0] == app_module.getaddresses([recipient])[0][0]
+
+
+def test_oversized_upload_gets_a_json_error(client, monkeypatch):
+    monkeypatch.setitem(app_module.app.config, "MAX_CONTENT_LENGTH", 1024 * 1024)
+    r = client.post("/upload", data={"file": (io.BytesIO(b"x" * (2 * 1024 * 1024)), "big.pdf")})
+    assert r.status_code == 413
+    assert r.get_json() == {"error": "File too large: the limit is 1 MB"}

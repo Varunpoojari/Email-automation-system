@@ -10,6 +10,7 @@ import hashlib
 import os
 from dotenv import load_dotenv
 import json
+from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
@@ -55,6 +56,16 @@ def block_cross_site_writes():
     if not allowed:
         return jsonify({'error': 'Cross-site request refused'}), 403
     return None
+
+@app.errorhandler(RequestEntityTooLarge)
+def request_too_large(e):
+    """Answer an oversized upload in JSON, like every other error the page handles.
+
+    Flask's default 413 is an HTML page, so the page's response.json() threw
+    and the upload failed without any message.
+    """
+    limit_mb = app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)
+    return jsonify({'error': f'File too large: the limit is {limit_mb} MB'}), 413
 
 class EmailSender:
     def __init__(self):
